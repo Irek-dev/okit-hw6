@@ -1,0 +1,9 @@
+.venv/
+.idea/
+__pycache__/
+.pytest_cache/
+.pyrefly/
+.DS_Store
+*.py[cod]
+static-analysis.md
+server/accounts.*
