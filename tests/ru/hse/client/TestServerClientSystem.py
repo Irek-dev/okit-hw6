@@ -7,6 +7,7 @@ from subprocess import PIPE, Popen, TimeoutExpired  # nosec B404
 from uuid import uuid4
 
 import pytest
+import requests
 
 from ru.hse.client.Client import Client
 
@@ -17,15 +18,35 @@ def _free_port() -> int:
         return sock.getsockname()[1]
 
 
-def _wait_port(process: Popen, port: int, timeout: float = 15) -> None:
+def _wait_ready(process: Popen, port: int, log_path: Path, timeout: float = 30) -> None:
+    url = f"http://127.0.0.1:{port}/"
+    startup_message = f"Server is running on http://localhost:{port}"
     deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline and process.poll() is None:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=0.3):
-                return
-        except OSError:
+    status = "waiting for Javalin startup message"
+
+    with requests.Session() as session:
+        session.trust_env = False  # The readiness probe is always loopback.
+        while time.monotonic() < deadline and process.poll() is None:
+            output = log_path.read_text(encoding="utf-8", errors="replace")
+            if startup_message in output:
+                try:
+                    response = session.get(url, timeout=0.5)
+                    status = f"GET /: HTTP {response.status_code}"
+                    if response.ok and response.text.startswith(
+                        "Server is online. Possible routes are: /register, /login,"
+                    ):
+                        return
+                except requests.RequestException as error:
+                    status = str(error)
             time.sleep(0.1)
-    raise RuntimeError(f"Local Java fixture did not start on port {port}")
+
+    output = log_path.read_text(encoding="utf-8", errors="replace")
+    tail = "\n".join(output.splitlines()[-30:])
+    raise RuntimeError(
+        f"Local Java fixture not ready on port {port} "
+        f"(process exit: {process.poll()}, last probe: {status})\n"
+        f"Java output:\n{tail}"
+    )
 
 
 class TestServerClientSystem:
@@ -54,9 +75,9 @@ class TestServerClientSystem:
             )
             try:
                 try:
-                    _wait_port(process, port)
+                    _wait_ready(process, port, log_path)
                 except RuntimeError as error:
-                    pytest.fail(f"{error}. Java log: {log_path}")
+                    pytest.fail(str(error), pytrace=False)
                 yield f"http://127.0.0.1:{port}"
             finally:
                 if process.poll() is None and process.stdin is not None:
