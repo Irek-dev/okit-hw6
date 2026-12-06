@@ -35,3 +35,9 @@ def test_deposit_uses_a_timeout_and_default_tls(monkeypatch):
         json={"login": "test-user", "session": 10, "amount": 5},
         timeout=5,
     )
+
+
+def test_empty_java_response_returns_regular_error(monkeypatch):
+    monkeypatch.setattr(requests, "post", Mock(return_value=Mock(text="0|2|")))
+    response = ApiClient("https://example.invalid").get_balance("test-user", 10)
+    assert response.code == R.UNDEFINED_ERROR

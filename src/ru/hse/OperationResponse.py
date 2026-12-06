@@ -90,9 +90,13 @@ class OperationResponse:
     @staticmethod
     def _response_from_string(string: str) -> int | float:
         try:
-            value = load(BytesIO(base64.b64decode(string, validate=True)))
+            decoded = base64.b64decode(string, validate=True)
+            if not decoded:
+                raise ValueError("Empty Java response")
+            value = load(BytesIO(decoded))
         except (
             Base64Error,
+            IndexError,
             ValueError,
             OSError,
             TypeError,
